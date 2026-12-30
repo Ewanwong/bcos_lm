@@ -112,9 +112,10 @@ def compute_sufficiency(model, input_ids, attention_mask, rationale_mask, predic
             predicted_ids = torch.argmax(orig_probs, dim=1)
             orig_probs = orig_probs.gather(1, predicted_ids.unsqueeze(1)).squeeze(1)  # Shape: [batch_size]
 
-        # Keep only rationales
         suff_input_ids = input_ids.clone()
-        suff_input_ids[~rationale_mask] = mask_token_id  # Mask non-rationales
+        to_mask = ~rationale_mask
+        to_mask[:, 0] = False
+        suff_input_ids[to_mask] = mask_token_id
 
         outputs = model(input_ids=suff_input_ids, attention_mask=attention_mask)
         suff_logits = outputs.logits

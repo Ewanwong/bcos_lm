@@ -60,7 +60,7 @@ _CONFIG_FOR_DOC = "LlamaConfig"
 
 from bcos_lm.modules.common import BcosModelBase, DynamicMultiplication, DynamicMatrixMultiplication
 #from bcos_lm.common import BcosUtilMixin
-from bcos_lm.modules.bcoslinear import BcosLinear, BcosGELUActivation, BcosNewGELUActivation, BcosSILUActivation, Conv1D, BcosConv1D
+from bcos_lm.modules.bcoslinear import BcosLinear, BcosGELUActivation, BcosNewGELUActivation, BcosSILUActivation
 from bcos_lm.modules import norms
 
 def _prepare_4d_causal_attention_mask_with_cache_position(

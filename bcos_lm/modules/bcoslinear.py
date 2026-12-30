@@ -15,7 +15,7 @@ from torch import Tensor
 
 from .common import BcosModelBase, DynamicMultiplication
 
-__all__ = ["NormedLinear", "BcosLinear", "BcosGELUActivation"]
+__all__ = ["Conv1D", "BcosConv1D", "NormedLinear", "BcosLinear", "BcosGELUActivation"]
 
 
 class NormedLinear(nn.Linear):
@@ -59,25 +59,8 @@ class BcosLinear(nn.Module):
             out = out.unflatten(dim=-1, sizes=(D, M))
             out = out.max(dim=-1, keepdim=False).values
 
-        if self.b == 1:  # no need to go further
-            return out
-
-        norm = (in_tensor ** 2).sum(dim=-1, keepdim=True).add(1e-6).sqrt()
-
-        # add weight norm if weights are unnormalized
-        if not self.normalized_weights:
-            w = self.linear.weight
-            norm = norm * w.norm(p=2, dim=1)
-
-        # b = 2 allows for faster version
-        if self.b == 2:
-            dynamic_weights = out.abs() / norm
-        else:
-            abs_cos = (out / norm).abs() + 1e-6  # |cos| term
-            dynamic_weights = abs_cos.pow(self.b - 1)
-
-        out = self.dynamic_multiplication(weight=dynamic_weights, input=out)
-        return out
+        weight = None if self.normalized_weights else self.linear.weight
+        return _bcos_scale(in_tensor, out, self.b, self.dynamic_multiplication, weight)
 
     def extra_repr(self) -> str:
         # rest in self.projection
@@ -141,3 +124,39 @@ class BcosSILUActivation(nn.Module):
         dynamic_scaling = torch.nn.functional.sigmoid(input)
         output = self.dynamic_multiplication(weight=dynamic_scaling, input=input)
         return output
+
+def _bcos_scale(x, out, b, multiply, unnormalized_weight=None):
+    if b == 1:
+        return out
+    norm = (x ** 2).sum(dim=-1, keepdim=True).add(1e-6).sqrt()
+    if unnormalized_weight is not None:
+        norm = norm * unnormalized_weight.norm(p=2, dim=1)
+    if b == 2:
+        scale = out.abs() / norm
+    else:
+        scale = ((out / norm).abs() + 1e-6).pow(b - 1)
+    return multiply(weight=scale, input=out)
+
+
+class Conv1D(nn.Module):
+    def __init__(self, nf, nx, bias=True):
+        super().__init__()
+        self.nf = nf
+        self.weight = nn.Parameter(torch.empty(nx, nf))
+        nn.init.normal_(self.weight, std=0.02)
+        self.bias = nn.Parameter(torch.zeros(nf)) if bias else None
+
+    def forward(self, x):
+        return F.linear(x, self.weight.t(), self.bias)
+
+
+class BcosConv1D(Conv1D):
+    def __init__(self, nf, nx, b=2):
+        super().__init__(nf, nx, bias=False)
+        self.b = b
+        self.dynamic_multiplication = DynamicMultiplication()
+
+    def forward(self, x):
+        weight = F.normalize(self.weight, dim=0)
+        out = F.linear(x, weight.t())
+        return _bcos_scale(x, out, self.b, self.dynamic_multiplication)
